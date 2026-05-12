@@ -1,0 +1,516 @@
+CREATE SCHEMA IF NOT EXISTS car_rental;
+
+SET search_path TO car_rental;
+
+
+CREATE TABLE IF NOT EXISTS car_rental.brands (
+    brand_id    SERIAL PRIMARY KEY,
+    brand_name  VARCHAR(20) NOT NULL,
+    CONSTRAINT uq_brand_name UNIQUE (brand_name)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.vehicle_types (
+    type_id     SERIAL PRIMARY KEY,
+    type_name   VARCHAR(50) NOT NULL,
+    CONSTRAINT uq_type_name UNIQUE (type_name)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.rental_locations (
+    location_id     SERIAL PRIMARY KEY,
+    location_name   VARCHAR(50) NOT NULL,
+    address         TEXT
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.models (
+    model_id    SERIAL PRIMARY KEY,
+    brand_id    INT NOT NULL,
+    model_name  VARCHAR(100) NOT NULL,
+    CONSTRAINT fk_model_brand
+        FOREIGN KEY (brand_id)
+        REFERENCES car_rental.brands(brand_id)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.vehicles (
+    vehicle_id      SERIAL PRIMARY KEY,
+    type_id         INT NOT NULL,
+    location_id     INT NOT NULL,
+    model_id        INT NOT NULL,
+    year            INT NOT NULL,
+    license_plate   VARCHAR(20) NOT NULL,
+    daily_rate      NUMERIC(10,2) NOT NULL,
+    status          VARCHAR(20) NOT NULL DEFAULT 'available',
+
+    CONSTRAINT fk_vehicle_type
+        FOREIGN KEY (type_id)
+        REFERENCES car_rental.vehicle_types(type_id),
+
+    CONSTRAINT fk_vehicle_location
+        FOREIGN KEY (location_id)
+        REFERENCES car_rental.rental_locations(location_id),
+
+    CONSTRAINT fk_vehicle_model
+        FOREIGN KEY (model_id)
+        REFERENCES car_rental.models(model_id),
+
+    CONSTRAINT chk_vehicle_status
+        CHECK (status IN ('available', 'rented', 'maintenance')),
+
+    CONSTRAINT chk_daily_rate
+        CHECK (daily_rate >= 0),
+
+    CONSTRAINT uq_license_plate
+        UNIQUE (license_plate)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.customers (
+    customer_id     SERIAL PRIMARY KEY,
+    surname         VARCHAR(20) NOT NULL,
+    name            VARCHAR(20) NOT NULL,
+    email           VARCHAR(100) NOT NULL,
+    phone           VARCHAR(20),
+    driver_license  VARCHAR(50) NOT NULL,
+
+    CONSTRAINT uq_customer_email
+        UNIQUE (email),
+
+    CONSTRAINT uq_driver_license
+        UNIQUE (driver_license)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.employees (
+    employee_id     SERIAL PRIMARY KEY,
+    location_id     INT,
+    surname         VARCHAR(20) NOT NULL,
+    name            VARCHAR(20) NOT NULL,
+    position        VARCHAR(20),
+    salary          NUMERIC(10,2) NOT NULL DEFAULT 0,
+
+    CONSTRAINT fk_employee_location
+        FOREIGN KEY (location_id)
+        REFERENCES car_rental.rental_locations(location_id),
+
+    CONSTRAINT chk_employee_salary
+        CHECK (salary >= 0)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.reservations (
+    reservation_id      SERIAL PRIMARY KEY,
+    customer_id         INT NOT NULL,
+    vehicle_id          INT NOT NULL,
+    reservation_date    DATE NOT NULL DEFAULT CURRENT_DATE,
+    status              VARCHAR(50) DEFAULT 'pending',
+
+    CONSTRAINT fk_res_customer
+        FOREIGN KEY (customer_id)
+        REFERENCES car_rental.customers(customer_id),
+
+    CONSTRAINT fk_res_vehicle
+        FOREIGN KEY (vehicle_id)
+        REFERENCES car_rental.vehicles(vehicle_id),
+
+    CONSTRAINT chk_res_date
+        CHECK (reservation_date >= '2026-01-01')
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.rentals (
+    rental_id       SERIAL PRIMARY KEY,
+    customer_id     INT NOT NULL,
+    vehicle_id      INT NOT NULL,
+    employee_id     INT,
+    start_date      DATE NOT NULL,
+    end_date        DATE,
+
+    CONSTRAINT fk_rental_customer
+        FOREIGN KEY (customer_id)
+        REFERENCES car_rental.customers(customer_id),
+
+    CONSTRAINT fk_rental_vehicle
+        FOREIGN KEY (vehicle_id)
+        REFERENCES car_rental.vehicles(vehicle_id),
+
+    CONSTRAINT fk_rental_employee
+        FOREIGN KEY (employee_id)
+        REFERENCES car_rental.employees(employee_id),
+
+    CONSTRAINT chk_rental_dates
+        CHECK (end_date IS NULL OR end_date >= start_date)
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.payments (
+    payment_id      SERIAL PRIMARY KEY,
+    rental_id       INT NOT NULL,
+    amount          NUMERIC(10,2) NOT NULL,
+
+    tax NUMERIC(10,2)
+        GENERATED ALWAYS AS (amount * 0.12) STORED,
+
+    payment_date    DATE NOT NULL DEFAULT CURRENT_DATE,
+    method          VARCHAR(10),
+
+    CONSTRAINT fk_payment_rental
+        FOREIGN KEY (rental_id)
+        REFERENCES car_rental.rentals(rental_id),
+
+    CONSTRAINT chk_amount_positive
+        CHECK (amount > 0),
+
+    CONSTRAINT chk_payment_method
+        CHECK (method IN ('cash', 'card', 'online'))
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.vehicle_conditions (
+    condition_id        SERIAL PRIMARY KEY,
+    vehicle_id          INT NOT NULL,
+    check_date          DATE NOT NULL,
+    condition_status    VARCHAR(50),
+    notes               TEXT,
+
+    CONSTRAINT fk_cond_vehicle
+        FOREIGN KEY (vehicle_id)
+        REFERENCES car_rental.vehicles(vehicle_id),
+
+    CONSTRAINT chk_cond_date
+        CHECK (check_date >= '2026-01-01')
+);
+
+
+CREATE TABLE IF NOT EXISTS car_rental.maintenance_records (
+    maintenance_id      SERIAL PRIMARY KEY,
+    vehicle_id          INT NOT NULL,
+    check_date          DATE NOT NULL,
+    condition_status    VARCHAR(50),
+    notes               TEXT,
+    cost                NUMERIC(10,2) NOT NULL DEFAULT 0,
+
+    CONSTRAINT fk_maint_vehicle
+        FOREIGN KEY (vehicle_id)
+        REFERENCES car_rental.vehicles(vehicle_id),
+
+    CONSTRAINT chk_maint_cost
+        CHECK (cost >= 0)
+);
+
+
+
+
+
+ALTER TABLE car_rental.brands
+    ALTER COLUMN brand_name TYPE VARCHAR(50);
+
+
+ALTER TABLE car_rental.customers
+    ALTER COLUMN phone TYPE VARCHAR(30);
+
+
+ALTER TABLE car_rental.employees
+    ALTER COLUMN position TYPE VARCHAR(60);
+
+
+ALTER TABLE car_rental.reservations
+    ADD COLUMN IF NOT EXISTS notes TEXT;
+
+
+ALTER TABLE car_rental.reservations
+    ADD CONSTRAINT uq_reservation
+    UNIQUE (customer_id, vehicle_id, reservation_date);
+
+
+ALTER TABLE car_rental.customers
+    RENAME COLUMN name TO first_name;
+
+
+ALTER TABLE car_rental.employees
+    RENAME COLUMN name TO first_name;
+
+
+
+TRUNCATE TABLE car_rental.maintenance_records CASCADE;
+TRUNCATE TABLE car_rental.vehicle_conditions CASCADE;
+TRUNCATE TABLE car_rental.payments CASCADE;
+TRUNCATE TABLE car_rental.rentals CASCADE;
+TRUNCATE TABLE car_rental.reservations CASCADE;
+TRUNCATE TABLE car_rental.employees CASCADE;
+TRUNCATE TABLE car_rental.customers CASCADE;
+TRUNCATE TABLE car_rental.vehicles CASCADE;
+TRUNCATE TABLE car_rental.models CASCADE;
+TRUNCATE TABLE car_rental.rental_locations CASCADE;
+TRUNCATE TABLE car_rental.vehicle_types CASCADE;
+TRUNCATE TABLE car_rental.brands CASCADE;
+
+
+
+
+INSERT INTO car_rental.brands (brand_name) VALUES
+    ('Audi'),
+    ('Kia'),
+    ('Lexus'),
+    ('Ford');
+
+
+INSERT INTO car_rental.vehicle_types (type_name) VALUES
+    ('Sedan'),
+    ('SUV'),
+    ('Pickup'),
+    ('Luxury');
+
+
+
+
+
+INSERT INTO car_rental.rental_locations (location_name, address) VALUES
+    ('Aktobe Center',   '030000, Aktobe, Abilkair Khan Ave 12'),
+    ('Pavlodar Branch', '140000, Pavlodar, Nazarbayev Str 55'),
+    ('Atyrau Plaza',    '060000, Atyrau, Satpayev Ave 19'),
+    ('Kostanay Office', '110000, Kostanay, Altynsarin Str 8');
+
+
+
+
+INSERT INTO car_rental.models (brand_id, model_name) VALUES
+    ((SELECT brand_id FROM car_rental.brands WHERE brand_name = 'Audi'),  'A8'),
+    ((SELECT brand_id FROM car_rental.brands WHERE brand_name = 'Kia'),   'Sorento'),
+    ((SELECT brand_id FROM car_rental.brands WHERE brand_name = 'Lexus'), 'LX 570'),
+    ((SELECT brand_id FROM car_rental.brands WHERE brand_name = 'Ford'),  'Ranger');
+
+
+
+
+
+INSERT INTO car_rental.vehicles
+(type_id, location_id, model_id, year, license_plate, daily_rate, status)
+VALUES
+(
+    (SELECT type_id FROM car_rental.vehicle_types WHERE type_name = 'Luxury'),
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Aktobe Center'),
+    (SELECT model_id FROM car_rental.models WHERE model_name = 'A8'),
+    2025,
+    '777AAA01',
+    85000.00,
+    'available'
+),
+(
+    (SELECT type_id FROM car_rental.vehicle_types WHERE type_name = 'SUV'),
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Pavlodar Branch'),
+    (SELECT model_id FROM car_rental.models WHERE model_name = 'Sorento'),
+    2024,
+    '555BBB02',
+    47000.00,
+    'rented'
+),
+(
+    (SELECT type_id FROM car_rental.vehicle_types WHERE type_name = 'Luxury'),
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Atyrau Plaza'),
+    (SELECT model_id FROM car_rental.models WHERE model_name = 'LX 570'),
+    2023,
+    '333CCC03',
+    99000.00,
+    'available'
+),
+(
+    (SELECT type_id FROM car_rental.vehicle_types WHERE type_name = 'Pickup'),
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Kostanay Office'),
+    (SELECT model_id FROM car_rental.models WHERE model_name = 'Ranger'),
+    2022,
+    '111DDD04',
+    52000.00,
+    'maintenance'
+);
+
+
+
+
+
+INSERT INTO car_rental.customers
+(surname, first_name, email, phone, driver_license)
+VALUES
+('Kadyrov', 'Arman',   'arman.k@gmail.com',   '+7 701 888 1122', 'KZ-LIC-9001'),
+('Tursyn',  'Aigerim', 'aigerim.t@mail.kz',   '+7 702 777 2233', 'KZ-LIC-9002'),
+('Zhumabaev','Dias',   'dias.z@gmail.com',    '+7 705 666 3344', 'KZ-LIC-9003'),
+('Muratova','Dana',    'dana.m@mail.kz',      '+7 747 555 4455', 'KZ-LIC-9004');
+
+
+
+
+
+INSERT INTO car_rental.employees
+(location_id, surname, first_name, position, salary)
+VALUES
+(
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Aktobe Center'),
+    'Sarsenov',
+    'Nurlan',
+    'Branch Manager',
+    390000.00
+),
+(
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Pavlodar Branch'),
+    'Abenova',
+    'Madina',
+    'Rental Specialist',
+    240000.00
+),
+(
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Atyrau Plaza'),
+    'Kenzhebek',
+    'Ruslan',
+    'Fleet Supervisor',
+    310000.00
+),
+(
+    (SELECT location_id FROM car_rental.rental_locations WHERE location_name = 'Kostanay Office'),
+    'Imanov',
+    'Adil',
+    'Regional Director',
+    450000.00
+);
+
+
+
+
+
+INSERT INTO car_rental.reservations
+(customer_id, vehicle_id, reservation_date, status, notes)
+VALUES
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'arman.k@gmail.com'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '777AAA01'),
+    '2026-06-01',
+    'confirmed',
+    'VIP client'
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'aigerim.t@mail.kz'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '555BBB02'),
+    '2026-06-03',
+    'pending',
+    'Needs extra luggage space'
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'dias.z@gmail.com'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '333CCC03'),
+    '2026-06-05',
+    'confirmed',
+    'Airport delivery'
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'dana.m@mail.kz'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '111DDD04'),
+    '2026-06-07',
+    'cancelled',
+    'Vehicle unavailable'
+);
+
+
+
+
+INSERT INTO car_rental.rentals
+(customer_id, vehicle_id, employee_id, start_date, end_date)
+VALUES
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'arman.k@gmail.com'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '777AAA01'),
+    (SELECT employee_id FROM car_rental.employees WHERE surname = 'Sarsenov'),
+    '2026-06-01',
+    '2026-06-05'
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'aigerim.t@mail.kz'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '555BBB02'),
+    (SELECT employee_id FROM car_rental.employees WHERE surname = 'Abenova'),
+    '2026-06-03',
+    '2026-06-06'
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'dias.z@gmail.com'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '333CCC03'),
+    (SELECT employee_id FROM car_rental.employees WHERE surname = 'Kenzhebek'),
+    '2026-06-05',
+    NULL
+),
+(
+    (SELECT customer_id FROM car_rental.customers WHERE email = 'dana.m@mail.kz'),
+    (SELECT vehicle_id FROM car_rental.vehicles WHERE license_plate = '111DDD04'),
+    (SELECT employee_id FROM car_rental.employees WHERE surname = 'Imanov'),
+    '2026-06-07',
+    '2026-06-10'
+);
+
+
+
+
+INSERT INTO car_rental.payments
+(rental_id, amount, payment_date, method)
+VALUES
+(
+    1,
+    340000.00,
+    '2026-06-01',
+    'card'
+),
+(
+    2,
+    180000.00,
+    '2026-06-03',
+    'online'
+),
+(
+    3,
+    99000.00,
+    '2026-06-05',
+    'cash'
+),
+(
+    4,
+    210000.00,
+    '2026-06-07',
+    'card'
+);
+
+
+
+
+
+INSERT INTO car_rental.vehicle_conditions
+(vehicle_id, check_date, condition_status, notes)
+VALUES
+(1, '2026-05-28', 'Excellent', 'Full cleaning completed'),
+(2, '2026-05-29', 'Good', 'Small scratch on left door'),
+(3, '2026-05-30', 'Excellent', 'New tires installed'),
+(4, '2026-05-31', 'Fair', 'Oil replacement required');
+
+
+
+
+
+INSERT INTO car_rental.maintenance_records
+(vehicle_id, check_date, condition_status, notes, cost)
+VALUES
+(1, '2026-04-10', 'Serviced', 'Engine diagnostics completed', 22000.00),
+(2, '2026-04-15', 'Repaired', 'Front bumper repaired', 47000.00),
+(3, '2026-04-18', 'Serviced', 'Brake system maintenance', 31000.00),
+(4, '2026-04-20', 'Repaired', 'Transmission repair', 88000.00);
+
+
+
+-- SELECT * FROM car_rental.brands;
+-- SELECT * FROM car_rental.vehicle_types;
+-- SELECT * FROM car_rental.rental_locations;
+-- SELECT * FROM car_rental.models;
+-- SELECT * FROM car_rental.vehicles;
+-- SELECT * FROM car_rental.customers;
+-- SELECT * FROM car_rental.employees;
+-- SELECT * FROM car_rental.reservations;
+-- SELECT * FROM car_rental.rentals;
+-- SELECT * FROM car_rental.payments;
+-- SELECT * FROM car_rental.vehicle_conditions;
+-- SELECT * FROM car_rental.maintenance_records;
